@@ -14,6 +14,7 @@ import BlogPage from './pages/BlogPage';
 import BlogPostPage from './pages/BlogPostPage';
 import ContactPage from './pages/ContactPage';
 import BookACallPage from './pages/BookACallPage';
+import AdminPage from './pages/AdminPage';
 import PrivacyPage from './pages/PrivacyPage';
 
 const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
@@ -222,6 +223,7 @@ function AppShell({
           <Route path="/blog/:slug" element={<BlogPostPage />} />
           <Route path="/contact" element={<ContactPage />} />
           <Route path="/book-a-call" element={<BookACallPage />} />
+          <Route path="/admin" element={<AdminPage />} />
           <Route path="/privacy" element={<PrivacyPage />} />
           <Route path="*" element={<HomePage motionPaused={motionPaused} />} />
         </Routes>

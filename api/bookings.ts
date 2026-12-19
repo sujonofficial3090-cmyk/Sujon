@@ -2,36 +2,57 @@ import nodemailer from 'nodemailer';
 
 const ADMIN_EMAIL = 'sujonofficial3090@gmail.com';
 
-// Fallback in-memory store for warm serverless instances when KV is not configured
-const g = globalThis as unknown as { __sujonBooked?: Record<string, string[]> };
-if (!g.__sujonBooked) g.__sujonBooked = {};
+export interface BookingRecord {
+  bookingRef: string;
+  date: string;
+  slot: string;
+  localTime?: string;
+  sessionLabel: string;
+  durationMin: number;
+  platform: string;
+  budget?: string;
+  name: string;
+  email: string;
+  whatsapp?: string;
+  notes?: string;
+  createdAt: string;
+}
 
-async function kvGet(date: string): Promise<string[] | null> {
+const g = globalThis as unknown as {
+  __sujonBooked?: Record<string, string[]>;
+  __sujonRecords?: BookingRecord[];
+};
+if (!g.__sujonBooked) g.__sujonBooked = {};
+if (!g.__sujonRecords) g.__sujonRecords = [];
+
+function getKvConfig() {
   const url = process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL;
   const token = process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN;
-  if (!url || !token) return null;
+  return url && token ? { url, token } : null;
+}
 
+async function kvGetJson<T>(key: string): Promise<T | null> {
+  const kv = getKvConfig();
+  if (!kv) return null;
   try {
-    const res = await fetch(`${url}/get/${encodeURIComponent(`bookings:${date}`)}`, {
-      headers: { Authorization: `Bearer ${token}` },
+    const res = await fetch(`${kv.url}/get/${encodeURIComponent(key)}`, {
+      headers: { Authorization: `Bearer ${kv.token}` },
     });
     const data = (await res.json()) as { result?: string | null };
-    if (!data.result) return [];
-    return JSON.parse(data.result);
+    if (!data.result) return null;
+    return JSON.parse(data.result) as T;
   } catch {
     return null;
   }
 }
 
-async function kvSet(date: string, slots: string[]): Promise<boolean> {
-  const url = process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL;
-  const token = process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN;
-  if (!url || !token) return false;
-
+async function kvSetJson<T>(key: string, value: T): Promise<boolean> {
+  const kv = getKvConfig();
+  if (!kv) return false;
   try {
-    await fetch(`${url}/set/${encodeURIComponent(`bookings:${date}`)}/${encodeURIComponent(JSON.stringify(slots))}`, {
+    await fetch(`${kv.url}/set/${encodeURIComponent(key)}/${encodeURIComponent(JSON.stringify(value))}`, {
       method: 'POST',
-      headers: { Authorization: `Bearer ${token}` },
+      headers: { Authorization: `Bearer ${kv.token}` },
     });
     return true;
   } catch {
@@ -40,40 +61,69 @@ async function kvSet(date: string, slots: string[]): Promise<boolean> {
 }
 
 async function getBookedSlots(date: string): Promise<{ slots: string[]; persistent: boolean }> {
-  const kvSlots = await kvGet(date);
-  if (kvSlots !== null) {
-    return { slots: kvSlots, persistent: true };
+  const kv = getKvConfig();
+  if (kv) {
+    const kvSlots = await kvGetJson<string[]>(`bookings:${date}`);
+    return { slots: kvSlots || [], persistent: true };
   }
   return { slots: g.__sujonBooked![date] || [], persistent: false };
 }
 
-async function saveBookedSlot(date: string, slot: string): Promise<boolean> {
-  const kvSlots = await kvGet(date);
-  if (kvSlots !== null) {
-    if (kvSlots.includes(slot)) return false;
-    await kvSet(date, [...kvSlots, slot]);
+async function getAllRecords(): Promise<{ records: BookingRecord[]; persistent: boolean }> {
+  const kv = getKvConfig();
+  if (kv) {
+    const kvRecords = await kvGetJson<BookingRecord[]>('bookings:records');
+    return { records: kvRecords || [], persistent: true };
+  }
+  return { records: g.__sujonRecords || [], persistent: false };
+}
+
+async function saveBookingRecord(record: BookingRecord): Promise<boolean> {
+  const kv = getKvConfig();
+  if (kv) {
+    const currentSlots = (await kvGetJson<string[]>(`bookings:${record.date}`)) || [];
+    if (currentSlots.includes(record.slot)) return false;
+    await kvSetJson(`bookings:${record.date}`, [...currentSlots, record.slot]);
+
+    const records = (await kvGetJson<BookingRecord[]>('bookings:records')) || [];
+    await kvSetJson('bookings:records', [record, ...records]);
     return true;
   }
-  const current = g.__sujonBooked![date] || [];
-  if (current.includes(slot)) return false;
-  g.__sujonBooked![date] = [...current, slot];
+
+  const current = g.__sujonBooked![record.date] || [];
+  if (current.includes(record.slot)) return false;
+  g.__sujonBooked![record.date] = [...current, record.slot];
+  g.__sujonRecords = [record, ...(g.__sujonRecords || [])];
   return true;
 }
 
-async function sendBookingEmails(payload: {
-  bookingRef: string;
-  sessionLabel: string;
-  durationMin: number;
-  platform: string;
-  date: string;
-  slot: string;
-  localTime?: string;
-  budget?: string;
-  name: string;
-  email: string;
-  whatsapp?: string;
-  notes?: string;
-}) {
+async function removeBookingRecord(bookingRef: string, date: string, slot: string) {
+  const kv = getKvConfig();
+  if (kv) {
+    const currentSlots = (await kvGetJson<string[]>(`bookings:${date}`)) || [];
+    await kvSetJson(
+      `bookings:${date}`,
+      currentSlots.filter((s) => s !== slot)
+    );
+    const records = (await kvGetJson<BookingRecord[]>('bookings:records')) || [];
+    await kvSetJson(
+      'bookings:records',
+      records.filter((r) => r.bookingRef !== bookingRef)
+    );
+    return;
+  }
+
+  g.__sujonBooked![date] = (g.__sujonBooked![date] || []).filter((s) => s !== slot);
+  g.__sujonRecords = (g.__sujonRecords || []).filter((r) => r.bookingRef !== bookingRef);
+}
+
+function isAuthorizedAdmin(req: any): boolean {
+  const expected = process.env.ADMIN_PASSWORD || 'sujon2026';
+  const provided = String(req.headers?.['x-admin-password'] || '');
+  return provided === expected;
+}
+
+async function sendBookingEmails(payload: BookingRecord) {
   const gmailUser = process.env.GMAIL_USER || ADMIN_EMAIL;
   const gmailPass = process.env.GMAIL_APP_PASSWORD;
 
@@ -90,7 +140,6 @@ async function sendBookingEmails(payload: {
     ? `${payload.slot} Dhaka BST (${payload.localTime} client local)`
     : `${payload.slot} Dhaka BST`;
 
-  // 1. Admin notification email
   await transporter.sendMail({
     from: `"Sujon Booking System" <${gmailUser}>`,
     to: ADMIN_EMAIL,
@@ -114,7 +163,6 @@ async function sendBookingEmails(payload: {
     `,
   });
 
-  // 2. Customer confirmation email
   await transporter.sendMail({
     from: `"Sujon (MD Sujon Mia)" <${gmailUser}>`,
     to: payload.email,
@@ -140,6 +188,14 @@ async function sendBookingEmails(payload: {
 
 export default async function handler(req: any, res: any) {
   if (req.method === 'GET') {
+    if (req.query?.admin === '1') {
+      if (!isAuthorizedAdmin(req)) {
+        return res.status(401).json({ error: 'Invalid admin password.' });
+      }
+      const { records, persistent } = await getAllRecords();
+      return res.status(200).json({ bookings: records, persistent });
+    }
+
     const date = String(req.query?.date || '');
     if (!date) return res.status(400).json({ error: 'Missing date query parameter' });
     const { slots, persistent } = await getBookedSlots(date);
@@ -163,31 +219,34 @@ export default async function handler(req: any, res: any) {
         });
       }
 
-      const locked = await saveBookedSlot(date, slot);
-      if (!locked) {
+      const bookingRef = `SJN-${Math.floor(1000 + Math.random() * 9000)}`;
+      const record: BookingRecord = {
+        bookingRef,
+        date,
+        slot,
+        localTime,
+        sessionLabel: sessionLabel || '1:1 Session',
+        durationMin: Number(durationMin) || 30,
+        platform: platform || 'Google Meet',
+        budget,
+        name,
+        email,
+        whatsapp,
+        notes,
+        createdAt: new Date().toISOString(),
+      };
+
+      const saved = await saveBookingRecord(record);
+      if (!saved) {
         return res.status(409).json({
           error: `Sorry, ${slot} on ${date} was just booked by another client. Please choose another slot.`,
           bookedSlots: slots,
         });
       }
 
-      const bookingRef = `SJN-${Math.floor(1000 + Math.random() * 9000)}`;
       let emailSent = false;
       try {
-        const emailResult = await sendBookingEmails({
-          bookingRef,
-          sessionLabel: sessionLabel || '1:1 Session',
-          durationMin: Number(durationMin) || 30,
-          platform: platform || 'Google Meet',
-          date,
-          slot,
-          localTime,
-          budget,
-          name,
-          email,
-          whatsapp,
-          notes,
-        });
+        const emailResult = await sendBookingEmails(record);
         emailSent = emailResult.sent;
       } catch (err) {
         console.error('Email send error:', err);
@@ -199,8 +258,26 @@ export default async function handler(req: any, res: any) {
         emailSent,
         bookedSlots: updated.slots,
       });
-    } catch (err) {
+    } catch {
       return res.status(500).json({ error: 'Unable to process booking request.' });
+    }
+  }
+
+  if (req.method === 'DELETE') {
+    if (!isAuthorizedAdmin(req)) {
+      return res.status(401).json({ error: 'Invalid admin password.' });
+    }
+    try {
+      const body = typeof req.body === 'string' ? JSON.parse(req.body) : req.body || {};
+      const { bookingRef, date, slot } = body;
+      if (!bookingRef || !date || !slot) {
+        return res.status(400).json({ error: 'Missing bookingRef, date, or slot.' });
+      }
+      await removeBookingRecord(bookingRef, date, slot);
+      const { records, persistent } = await getAllRecords();
+      return res.status(200).json({ bookings: records, persistent });
+    } catch {
+      return res.status(500).json({ error: 'Failed to cancel booking.' });
     }
   }
 
