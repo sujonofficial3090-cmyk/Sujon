@@ -1,15 +1,18 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   ArrowRight,
   CalendarPlus,
+  Check,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
   Clock,
+  Copy,
   Download,
   Mail,
   MessageCircle,
   RotateCcw,
+  Video,
 } from 'lucide-react';
 import { PROFILE } from '../data/portfolio';
 
@@ -36,12 +39,15 @@ const TIME_SLOTS = [
   { label: '09:00 PM', hour: 21, minute: 0 },
 ];
 
+const PLATFORMS = ['Google Meet', 'Zoom', 'WhatsApp Call'] as const;
 const BUDGET_OPTIONS = ['< $300', '$300 – $800', '$800 – $2k', '$2k+'];
 const WEEKDAYS = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
 const MONTHS = [
   'January', 'February', 'March', 'April', 'May', 'June',
   'July', 'August', 'September', 'October', 'November', 'December',
 ];
+
+const STORAGE_KEY = 'sujon_last_booking';
 
 function toIsoDate(d: Date) {
   const y = d.getFullYear();
@@ -58,12 +64,19 @@ function formatReadableDate(iso: string) {
 
 function buildUtcDateFromBst(isoDate: string, hour: number, minute: number) {
   const [y, m, d] = isoDate.split('-').map(Number);
-  // Dhaka is UTC+6:00
   return new Date(Date.UTC(y, m - 1, d, hour - 6, minute, 0));
 }
 
 function formatGCalStamp(dt: Date) {
   return dt.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z');
+}
+
+function formatLocalTime(dt: Date) {
+  return new Intl.DateTimeFormat(undefined, {
+    hour: 'numeric',
+    minute: '2-digit',
+    hour12: true,
+  }).format(dt);
 }
 
 export default function BookACallPage() {
@@ -77,6 +90,7 @@ export default function BookACallPage() {
   const [viewMonth, setViewMonth] = useState(today.getMonth());
 
   const [sessionId, setSessionId] = useState<string>(SESSION_TYPES[0].id);
+  const [platform, setPlatform] = useState<string>(PLATFORMS[0]);
   const [selectedDate, setSelectedDate] = useState<string>('');
   const [selectedSlot, setSelectedSlot] = useState<string>('');
   const [budget, setBudget] = useState<string>('');
@@ -86,6 +100,30 @@ export default function BookACallPage() {
   const [notes, setNotes] = useState('');
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [confirmedRef, setConfirmedRef] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+
+  // Restore saved booking ticket if present
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEY);
+      if (!saved) return;
+      const parsed = JSON.parse(saved);
+      if (parsed?.confirmedRef && parsed?.selectedDate && parsed?.selectedSlot) {
+        setSessionId(parsed.sessionId || SESSION_TYPES[0].id);
+        setPlatform(parsed.platform || PLATFORMS[0]);
+        setSelectedDate(parsed.selectedDate);
+        setSelectedSlot(parsed.selectedSlot);
+        setBudget(parsed.budget || '');
+        setName(parsed.name || '');
+        setEmail(parsed.email || '');
+        setWhatsapp(parsed.whatsapp || '');
+        setNotes(parsed.notes || '');
+        setConfirmedRef(parsed.confirmedRef);
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
 
   const activeSession = SESSION_TYPES.find((s) => s.id === sessionId) || SESSION_TYPES[0];
 
@@ -140,10 +178,30 @@ export default function BookACallPage() {
     }
   }, []);
 
+  const isSameAsDhaka = localTz === 'Asia/Dhaka';
+
+  const getSlotLocalDisplay = (hour: number, minute: number) => {
+    const refIso = selectedDate || todayIso;
+    const utcDt = buildUtcDateFromBst(refIso, hour, minute);
+    const isPastSlot = selectedDate === todayIso && utcDt.getTime() <= Date.now() + 15 * 60 * 1000;
+    return {
+      localStr: formatLocalTime(utcDt),
+      isPastSlot,
+    };
+  };
+
+  const selectedSlotLocalStr = useMemo(() => {
+    if (!selectedSlot) return '';
+    const slotObj = TIME_SLOTS.find((s) => s.label === selectedSlot);
+    if (!slotObj) return '';
+    const utcDt = buildUtcDateFromBst(selectedDate || todayIso, slotObj.hour, slotObj.minute);
+    return formatLocalTime(utcDt);
+  }, [selectedSlot, selectedDate, todayIso]);
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const nextErrors: Record<string, string> = {};
-    if (!selectedDate) nextErrors.date = 'Please select a preferred date on the calendar.';
+    if (!selectedDate) nextErrors.date = 'Please select an available date on the calendar.';
     if (!selectedSlot) nextErrors.slot = 'Please choose a time slot.';
     if (!name.trim()) nextErrors.name = 'Please enter your name.';
     if (!email.trim() || !email.includes('@')) nextErrors.email = 'Please enter a valid email.';
@@ -153,14 +211,34 @@ export default function BookACallPage() {
 
     const refCode = `SJN-${Math.floor(1000 + Math.random() * 9000)}`;
     setConfirmedRef(refCode);
+    try {
+      localStorage.setItem(
+        STORAGE_KEY,
+        JSON.stringify({
+          confirmedRef: refCode,
+          sessionId,
+          platform,
+          selectedDate,
+          selectedSlot,
+          budget,
+          name: name.trim(),
+          email: email.trim(),
+          whatsapp: whatsapp.trim(),
+          notes: notes.trim(),
+        })
+      );
+    } catch {
+      // ignore storage errors
+    }
   };
 
   const buildSummaryText = (refCode: string) =>
     [
       `1:1 Session Request (${refCode})`,
       `Topic: ${activeSession.label} (${activeSession.durationMin} min)`,
+      `Platform: ${platform}`,
       `Date: ${formatReadableDate(selectedDate)}`,
-      `Time: ${selectedSlot} (Dhaka BST / UTC+6)`,
+      `Time: ${selectedSlot} Dhaka BST${!isSameAsDhaka && selectedSlotLocalStr ? ` (${selectedSlotLocalStr} ${localTz})` : ''}`,
       budget ? `Budget: ${budget}` : '',
       `Name: ${name.trim()}`,
       `Email: ${email.trim()}`,
@@ -180,7 +258,7 @@ export default function BookACallPage() {
       title
     )}&dates=${formatGCalStamp(start)}/${formatGCalStamp(end)}&details=${encodeURIComponent(
       details
-    )}&location=${encodeURIComponent('Online (Google Meet / WhatsApp)')}`;
+    )}&location=${encodeURIComponent(platform)}`;
     return { start, end, title, details, googleUrl };
   };
 
@@ -197,7 +275,7 @@ export default function BookACallPage() {
       `DTEND:${formatGCalStamp(end)}`,
       `SUMMARY:${title}`,
       `DESCRIPTION:${details.replace(/\n/g, '\\n')}`,
-      'LOCATION:Online (Google Meet / WhatsApp)',
+      `LOCATION:${platform}`,
       'END:VEVENT',
       'END:VCALENDAR',
     ].join('\r\n');
@@ -211,8 +289,24 @@ export default function BookACallPage() {
     URL.revokeObjectURL(url);
   };
 
+  const copySummary = async () => {
+    if (!confirmedRef) return;
+    try {
+      await navigator.clipboard.writeText(buildSummaryText(confirmedRef));
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // ignore
+    }
+  };
+
   const resetBooking = () => {
     setConfirmedRef(null);
+    try {
+      localStorage.removeItem(STORAGE_KEY);
+    } catch {
+      // ignore
+    }
   };
 
   return (
@@ -225,8 +319,8 @@ export default function BookACallPage() {
             <br />A good <em>next step.</em>
           </h1>
           <p className="lede">
-            Pick a session type, choose a date and time slot, and lock in a 1:1 call to discuss
-            your website, full-stack app, or AI workflow.
+            Pick a session type, meeting platform, date, and time slot — automatically converted to
+            your local timezone.
           </p>
         </div>
       </section>
@@ -254,6 +348,10 @@ export default function BookACallPage() {
                   </dd>
                 </div>
                 <div>
+                  <dt>Meeting via</dt>
+                  <dd>{platform}</dd>
+                </div>
+                <div>
                   <dt>Date</dt>
                   <dd>{formatReadableDate(selectedDate)}</dd>
                 </div>
@@ -261,22 +359,26 @@ export default function BookACallPage() {
                   <dt>Time (Dhaka BST)</dt>
                   <dd>{selectedSlot || 'Not selected'}</dd>
                 </div>
+                {!isSameAsDhaka && selectedSlotLocalStr && (
+                  <div>
+                    <dt>Your local time</dt>
+                    <dd>
+                      {selectedSlotLocalStr} ({localTz})
+                    </dd>
+                  </div>
+                )}
                 {budget && (
                   <div>
                     <dt>Estimated budget</dt>
                     <dd>{budget}</dd>
                   </div>
                 )}
-                <div>
-                  <dt>Your timezone</dt>
-                  <dd>{localTz}</dd>
-                </div>
               </dl>
             </div>
 
             <p className="project-note">
-              All slots are shown in Dhaka time (BST, UTC+6). After confirming, you can add the
-              invite straight to Google Calendar and send it via WhatsApp or Email.
+              Available Saturday–Thursday (Fridays closed). Slots are anchored in Dhaka time (BST,
+              UTC+6) and shown alongside your local time.
             </p>
             <a className="text-link" href={`mailto:${PROFILE.email}`}>
               Prefer direct email? <ArrowRight size={18} className="icon" />
@@ -295,8 +397,8 @@ export default function BookACallPage() {
 
               <h2>You’re all set, {name.trim()}.</h2>
               <p>
-                Your 1:1 session details are locked in below. Add it to your calendar and send the
-                confirmation to Sujon on WhatsApp or Email to finalize the meeting link.
+                Your 1:1 session details are saved below. Send them to Sujon on WhatsApp or Email
+                and add the invite to your calendar.
               </p>
 
               <dl className="booking-ticket-details">
@@ -307,18 +409,19 @@ export default function BookACallPage() {
                   </dd>
                 </div>
                 <div>
+                  <dt>Meeting platform</dt>
+                  <dd>{platform}</dd>
+                </div>
+                <div>
                   <dt>Date &amp; Time</dt>
                   <dd>
                     {formatReadableDate(selectedDate)} · {selectedSlot} BST
+                    {!isSameAsDhaka && selectedSlotLocalStr ? ` (${selectedSlotLocalStr} local)` : ''}
                   </dd>
                 </div>
                 <div>
                   <dt>Your email</dt>
                   <dd>{email}</dd>
-                </div>
-                <div>
-                  <dt>Budget</dt>
-                  <dd>{budget || 'To be discussed'}</dd>
                 </div>
               </dl>
 
@@ -345,10 +448,10 @@ export default function BookACallPage() {
                   Add to Google Calendar
                 </a>
 
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 10 }}>
                   <button type="button" className="button button-outline" onClick={downloadIcs}>
-                    <Download size={18} className="icon" />
-                    Download .ics
+                    <Download size={16} className="icon" />
+                    .ics
                   </button>
                   <a
                     className="button button-outline"
@@ -356,9 +459,13 @@ export default function BookACallPage() {
                       `1:1 Session Request #${confirmedRef} — ${activeSession.label}`
                     )}&body=${encodeURIComponent(buildSummaryText(confirmedRef))}`}
                   >
-                    <Mail size={18} className="icon" />
-                    Send Email
+                    <Mail size={16} className="icon" />
+                    Email
                   </a>
+                  <button type="button" className="button button-outline" onClick={copySummary}>
+                    {copied ? <Check size={16} className="icon" /> : <Copy size={16} className="icon" />}
+                    {copied ? 'Copied' : 'Copy'}
+                  </button>
                 </div>
 
                 <button
@@ -373,7 +480,7 @@ export default function BookACallPage() {
             </div>
           ) : (
             <form className="session-form" onSubmit={handleSubmit} noValidate>
-              <span className="booking-step-label">1 · Choose session type</span>
+              <span className="booking-step-label">1 · Choose session type &amp; platform</span>
               <div className="session-types-grid" role="group" aria-label="Session type">
                 {SESSION_TYPES.map((s) => (
                   <button
@@ -392,7 +499,27 @@ export default function BookACallPage() {
                 ))}
               </div>
 
-              <span className="booking-step-label">2 · Pick a date &amp; time (Dhaka BST)</span>
+              <div className="form-field">
+                <label>
+                  <Video size={14} className="icon" style={{ marginRight: 6 }} />
+                  Preferred meeting platform
+                </label>
+                <div className="budget-pills" role="group" aria-label="Meeting platform">
+                  {PLATFORMS.map((p) => (
+                    <button
+                      key={p}
+                      type="button"
+                      className="budget-pill"
+                      aria-pressed={platform === p}
+                      onClick={() => setPlatform(p)}
+                    >
+                      {p}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <span className="booking-step-label">2 · Pick a date &amp; time</span>
               <div className="booking-calendar-wrap">
                 <div className="calendar">
                   <div className="calendar-header">
@@ -430,6 +557,8 @@ export default function BookACallPage() {
                             const cellDate = new Date(viewYear, viewMonth, day);
                             const cellIso = toIsoDate(cellDate);
                             const isPast = cellDate < today;
+                            const isFriday = cellDate.getDay() === 5;
+                            const isDisabled = isPast || isFriday;
                             const isSelected = selectedDate === cellIso;
                             const isToday = cellIso === todayIso;
                             return (
@@ -440,10 +569,12 @@ export default function BookACallPage() {
                                 <button
                                   type="button"
                                   className="calendar-day"
-                                  disabled={isPast}
+                                  disabled={isDisabled}
+                                  title={isFriday ? 'Fridays closed' : undefined}
                                   aria-current={isToday ? 'date' : undefined}
                                   onClick={() => {
                                     setSelectedDate(cellIso);
+                                    setSelectedSlot('');
                                     setErrors((prev) => ({ ...prev, date: '' }));
                                   }}
                                 >
@@ -461,23 +592,28 @@ export default function BookACallPage() {
 
                 <div style={{ marginTop: 18 }}>
                   <label style={{ fontSize: 13, color: 'var(--muted)', display: 'block' }}>
-                    Available time slots (Dhaka BST)
+                    Available time slots (Dhaka BST{!isSameAsDhaka ? ` · converted to ${localTz}` : ''})
                   </label>
                   <div className="time-slots-grid" role="group" aria-label="Time slots">
-                    {TIME_SLOTS.map((slot) => (
-                      <button
-                        key={slot.label}
-                        type="button"
-                        className="time-slot-btn"
-                        aria-pressed={selectedSlot === slot.label}
-                        onClick={() => {
-                          setSelectedSlot(slot.label);
-                          setErrors((prev) => ({ ...prev, slot: '' }));
-                        }}
-                      >
-                        {slot.label}
-                      </button>
-                    ))}
+                    {TIME_SLOTS.map((slot) => {
+                      const { localStr, isPastSlot } = getSlotLocalDisplay(slot.hour, slot.minute);
+                      return (
+                        <button
+                          key={slot.label}
+                          type="button"
+                          className="time-slot-btn"
+                          disabled={isPastSlot}
+                          aria-pressed={selectedSlot === slot.label}
+                          onClick={() => {
+                            setSelectedSlot(slot.label);
+                            setErrors((prev) => ({ ...prev, slot: '' }));
+                          }}
+                        >
+                          <span>{slot.label}</span>
+                          {!isSameAsDhaka && <small>Local: {localStr}</small>}
+                        </button>
+                      );
+                    })}
                   </div>
                   {errors.slot && <p className="field-error">{errors.slot}</p>}
                 </div>
@@ -552,7 +688,7 @@ export default function BookACallPage() {
                 Confirm Session Request <ArrowRight size={18} className="icon" />
               </button>
               <p className="form-note">
-                Generates your instant booking ticket with Google Calendar, `.ics`, WhatsApp, and
+                Saves your booking ticket locally with Google Calendar, `.ics`, Copy, WhatsApp, and
                 Email confirmation options.
               </p>
             </form>

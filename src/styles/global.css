@@ -16,8 +16,10 @@
 .booking-calendar-wrap{background:var(--deep);border:1px solid #ffffff24;border-radius:16px;padding:16px;margin-bottom:20px}
 .booking-calendar-wrap .calendar{width:100%;max-width:none;padding:0}
 .time-slots-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:8px}
-.time-slot-btn{background:var(--deep);border:1px solid #ffffff24;color:var(--soft);border-radius:10px;padding:10px 8px;font-size:.875rem;font-weight:600;text-align:center;transition:all .18s}
-.time-slot-btn:hover{border-color:#ffffff50;color:var(--white)}
+.time-slot-btn{background:var(--deep);border:1px solid #ffffff24;color:var(--soft);border-radius:10px;padding:10px 8px;font-size:.875rem;font-weight:600;text-align:center;transition:all .18s;display:flex;flex-direction:column;align-items:center;gap:2px}
+.time-slot-btn small{font-size:.7rem;font-weight:500;opacity:.75}
+.time-slot-btn:disabled{opacity:.35;cursor:not-allowed}
+.time-slot-btn:hover:not(:disabled){border-color:#ffffff50;color:var(--white)}
 .time-slot-btn[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--ink);font-weight:700}
 .budget-pills{display:flex;flex-wrap:wrap;gap:8px}
 .budget-pill{background:var(--deep);border:1px solid #ffffff24;color:var(--soft);border-radius:999px;padding:7px 14px;font-size:.85rem;font-weight:600;transition:all .18s}
