@@ -20,7 +20,7 @@ export default function BlogPage() {
       </section>
 
       <section className="shell page-section">
-        <div className="journal-grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(290px, 1fr))' }}>
+        <div className="journal-grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(min(290px, 100%), 1fr))' }}>
           {BUILD_NOTES.map((note) => (
             <Link key={note.slug} to={`/blog/${note.slug}`}>
               <span>{note.category}</span>

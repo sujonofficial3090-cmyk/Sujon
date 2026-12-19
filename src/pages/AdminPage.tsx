@@ -234,16 +234,7 @@ export default function AdminPage() {
               </div>
             )}
 
-            <div
-              style={{
-                display: 'flex',
-                flexWrap: 'wrap',
-                gap: 12,
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                marginBottom: 24,
-              }}
-            >
+            <div className="admin-toolbar">
               <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
                 <span className="pill">Total: {bookings.length}</span>
                 <span className="pill">
@@ -251,8 +242,8 @@ export default function AdminPage() {
                 </span>
               </div>
 
-              <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-                <div style={{ position: 'relative' }}>
+              <div className="admin-controls">
+                <div className="admin-search-wrap">
                   <Search
                     size={16}
                     style={{
@@ -265,16 +256,10 @@ export default function AdminPage() {
                   />
                   <input
                     type="search"
+                    className="admin-search-input"
                     value={query}
                     onChange={(e) => setQuery(e.target.value)}
                     placeholder="Search name, email, ref..."
-                    style={{
-                      background: 'var(--card)',
-                      border: '1px solid var(--line)',
-                      borderRadius: 10,
-                      padding: '9px 14px 9px 36px',
-                      color: 'var(--white)',
-                    }}
                   />
                 </div>
                 <button

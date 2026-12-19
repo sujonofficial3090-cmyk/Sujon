@@ -589,7 +589,7 @@ export default function BookACallPage() {
                   Add to Google Calendar
                 </a>
 
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 10 }}>
+                <div className="booking-ticket-subactions">
                   <button type="button" className="button button-outline" onClick={downloadIcs}>
                     <Download size={16} className="icon" />
                     .ics
