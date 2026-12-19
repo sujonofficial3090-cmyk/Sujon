@@ -40,4 +40,15 @@
 .booking-ticket-details dt{font-size:.8rem;color:var(--muted)}
 .booking-ticket-details dd{margin:4px 0 0;font-weight:600;color:var(--white);font-size:.95rem}
 .booking-ticket-actions{display:grid;gap:10px;margin-top:24px}
-@media (max-width:600px){.session-types-grid,.time-slots-grid,.booking-ticket-details{grid-template-columns:1fr}}
+.wizard-steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-bottom:26px;padding-bottom:18px;border-bottom:1px solid var(--line)}
+.wizard-step{display:flex;align-items:center;gap:8px;font-size:.82rem;color:var(--muted);font-weight:600;padding:6px 8px;border-radius:10px;background:transparent;text-align:left}
+.wizard-step span{width:24px;height:24px;border-radius:50%;display:grid;place-items:center;font-size:.75rem;font-weight:700;background:var(--raised);color:var(--soft);flex-shrink:0}
+.wizard-step[data-state="active"]{color:var(--white);background:#ffffff0a}
+.wizard-step[data-state="active"] span{background:var(--accent);color:var(--ink)}
+.wizard-step[data-state="done"]{color:var(--accent)}
+.wizard-step[data-state="done"] span{background:color-mix(in srgb,var(--accent) 22%,transparent);color:var(--accent)}
+.wizard-nav{display:flex;gap:12px;margin-top:22px}
+.wizard-nav .button{flex:1}
+.slot-booked-tag{color:#fca5a5;font-size:.68rem;font-weight:700;text-transform:uppercase;letter-spacing:.04em}
+.booking-alert{background:#7f1d1d33;border:1px solid #f8717166;color:#fecaca;border-radius:12px;padding:12px 14px;font-size:.875rem;margin-bottom:16px}
+@media (max-width:600px){.session-types-grid,.time-slots-grid,.booking-ticket-details,.wizard-steps{grid-template-columns:1fr}}
