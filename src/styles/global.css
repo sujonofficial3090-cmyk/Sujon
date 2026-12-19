@@ -68,15 +68,26 @@
 }
 html,body,main{max-width:100%;overflow-x:clip}
 .booking-ticket-details dd,.live-summary dd,.resume-meta a{overflow-wrap:anywhere}
+@media (max-width:900px){
+  .session-layout{grid-template-columns:minmax(0,1fr);gap:36px}
+}
+.inner-columns>*,.session-form,.booking-ticket,.booking-calendar-wrap{min-width:0;max-width:100%}
 @media (max-width:767px){
   .hero:after{content:"";position:absolute;inset:auto 0 0;height:52%;background:linear-gradient(to top,#0b0c0ae6 35%,transparent);pointer-events:none;z-index:2}
   .home-heading h2{min-width:0}
   .ai-work h3{min-height:0}
   .reach h2{font-size:clamp(2.1rem,8.4vw,4rem)}
   .next-link div{top:24%;opacity:.45}
+  .inner-columns{grid-template-columns:minmax(0,1fr);gap:32px}
+}
+@media (max-width:600px){
+  .wizard-step{flex-direction:column;justify-content:center;text-align:center;font-size:.72rem;gap:4px;padding:6px 4px}
 }
 @media (max-width:480px){
-  .session-form{padding:18px;border-radius:20px}
+  .session-form,.booking-ticket{padding:18px;border-radius:20px}
+  .live-summary{padding:16px}
+  .live-summary dl>div{flex-direction:column;gap:4px}
+  .live-summary dd{text-align:left}
   .booking-calendar-wrap{padding:12px}
   .calendar td{height:36px;padding:1px}
   .calendar-day{width:32px;height:32px;max-width:32px;font-size:13px}
