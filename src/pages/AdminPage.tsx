@@ -247,13 +247,7 @@ export default function AdminPage() {
               <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
                 <span className="pill">Total: {bookings.length}</span>
                 <span className="pill">
-                  Storage: {persistent ? 'Persistent KV' : 'Memory (Add KV)'}
-                </span>
-                <span className="pill">
-                  Email: {emailConfigured ? 'Auto Ready' : 'Add GMAIL_APP_PASSWORD'}
-                </span>
-                <span className="pill">
-                  WhatsApp: {whatsappConfigured ? 'Auto Ready' : 'Add CALLMEBOT_APIKEY'}
+                  Email Alerts: {emailConfigured ? 'Active' : 'Needs GMAIL_APP_PASSWORD'}
                 </span>
               </div>
 
