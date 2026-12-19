@@ -1,9 +1,12 @@
 import nodemailer from 'nodemailer';
 
 const ADMIN_EMAIL = 'sujonofficial3090@gmail.com';
+const ADMIN_WHATSAPP = '8801942843090';
 
 export interface BookingRecord {
   bookingRef: string;
+  status: 'pending' | 'approved';
+  meetingLink?: string;
   date: string;
   slot: string;
   localTime?: string;
@@ -97,6 +100,36 @@ async function saveBookingRecord(record: BookingRecord): Promise<boolean> {
   return true;
 }
 
+async function approveBookingRecord(
+  bookingRef: string,
+  meetingLink?: string
+): Promise<BookingRecord | null> {
+  const kv = getKvConfig();
+  let updatedRecord: BookingRecord | null = null;
+
+  if (kv) {
+    const records = (await kvGetJson<BookingRecord[]>('bookings:records')) || [];
+    const next = records.map((r) => {
+      if (r.bookingRef === bookingRef) {
+        updatedRecord = { ...r, status: 'approved', meetingLink: meetingLink || r.meetingLink };
+        return updatedRecord;
+      }
+      return r;
+    });
+    if (updatedRecord) await kvSetJson('bookings:records', next);
+    return updatedRecord;
+  }
+
+  g.__sujonRecords = (g.__sujonRecords || []).map((r) => {
+    if (r.bookingRef === bookingRef) {
+      updatedRecord = { ...r, status: 'approved', meetingLink: meetingLink || r.meetingLink };
+      return updatedRecord;
+    }
+    return r;
+  });
+  return updatedRecord;
+}
+
 async function removeBookingRecord(bookingRef: string, date: string, slot: string) {
   const kv = getKvConfig();
   if (kv) {
@@ -123,32 +156,62 @@ function isAuthorizedAdmin(req: any): boolean {
   return provided === expected;
 }
 
-async function sendBookingEmails(payload: BookingRecord) {
+function getTransporter() {
   const gmailUser = process.env.GMAIL_USER || ADMIN_EMAIL;
   const gmailPass = process.env.GMAIL_APP_PASSWORD;
+  if (!gmailPass) return null;
+  return {
+    gmailUser,
+    transporter: nodemailer.createTransport({
+      service: 'gmail',
+      auth: { user: gmailUser, pass: gmailPass },
+    }),
+  };
+}
 
-  if (!gmailPass) {
-    return { sent: false, reason: 'GMAIL_APP_PASSWORD not configured' };
+async function sendAdminWhatsAppAlert(payload: BookingRecord): Promise<boolean> {
+  const apiKey = process.env.CALLMEBOT_APIKEY;
+  if (!apiKey) return false;
+  const msg = [
+    `New Booking #${payload.bookingRef}`,
+    `Client: ${payload.name}`,
+    `Session: ${payload.sessionLabel} (${payload.platform})`,
+    `When: ${payload.date} at ${payload.slot} BST`,
+    `Email: ${payload.email}`,
+    payload.whatsapp ? `WA: ${payload.whatsapp}` : '',
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  try {
+    const res = await fetch(
+      `https://api.callmebot.com/whatsapp.php?phone=${ADMIN_WHATSAPP}&text=${encodeURIComponent(
+        msg
+      )}&apikey=${encodeURIComponent(apiKey)}`
+    );
+    return res.ok;
+  } catch {
+    return false;
   }
+}
 
-  const transporter = nodemailer.createTransport({
-    service: 'gmail',
-    auth: { user: gmailUser, pass: gmailPass },
-  });
+async function sendBookingEmails(payload: BookingRecord) {
+  const mailer = getTransporter();
+  if (!mailer) return { sent: false };
 
   const timeLine = payload.localTime
     ? `${payload.slot} Dhaka BST (${payload.localTime} client local)`
     : `${payload.slot} Dhaka BST`;
 
-  await transporter.sendMail({
-    from: `"Sujon Booking System" <${gmailUser}>`,
+  await mailer.transporter.sendMail({
+    from: `"Sujon Booking System" <${mailer.gmailUser}>`,
     to: ADMIN_EMAIL,
     replyTo: payload.email,
     subject: `New 1:1 Booking #${payload.bookingRef} — ${payload.name} (${payload.date} · ${payload.slot})`,
     html: `
       <div style="font-family:Arial,sans-serif;max-width:580px;margin:0 auto;padding:24px;background:#0b0c0a;color:#f4f4ed;border-radius:16px;">
         <h2 style="color:#cee49f;margin-top:0;">New 1:1 Session Booked (#${payload.bookingRef})</h2>
-        <p style="color:#c2cabb;">A client has reserved a slot on your portfolio booking system.</p>
+        <p style="color:#c2cabb;">A client has requested a slot on your portfolio booking system. Open /admin to approve.</p>
         <table style="width:100%;border-collapse:collapse;margin:16px 0;">
           <tr><td style="padding:8px 0;color:#9ba392;">Client Name</td><td style="padding:8px 0;font-weight:bold;">${payload.name}</td></tr>
           <tr><td style="padding:8px 0;color:#9ba392;">Email</td><td style="padding:8px 0;">${payload.email}</td></tr>
@@ -163,22 +226,53 @@ async function sendBookingEmails(payload: BookingRecord) {
     `,
   });
 
-  await transporter.sendMail({
-    from: `"Sujon (MD Sujon Mia)" <${gmailUser}>`,
+  await mailer.transporter.sendMail({
+    from: `"Sujon (MD Sujon Mia)" <${mailer.gmailUser}>`,
     to: payload.email,
     replyTo: ADMIN_EMAIL,
-    subject: `Booking Confirmed #${payload.bookingRef} — 1:1 Session with Sujon`,
+    subject: `Booking Request Received #${payload.bookingRef} — 1:1 Session with Sujon`,
     html: `
       <div style="font-family:Arial,sans-serif;max-width:580px;margin:0 auto;padding:24px;background:#0b0c0a;color:#f4f4ed;border-radius:16px;">
-        <h2 style="color:#cee49f;margin-top:0;">Your 1:1 Session is Confirmed!</h2>
-        <p style="color:#c2cabb;">Hi ${payload.name}, thanks for booking a session with Sujon. Here is your booking summary:</p>
+        <h2 style="color:#cee49f;margin-top:0;">Booking Request Received!</h2>
+        <p style="color:#c2cabb;">Hi ${payload.name}, your slot is reserved and awaiting Sujon's approval. Here is your summary:</p>
         <div style="background:#10120f;border:1px solid #ffffff1a;border-radius:12px;padding:16px;margin:16px 0;">
           <p style="margin:6px 0;"><strong>Reference:</strong> #${payload.bookingRef}</p>
           <p style="margin:6px 0;"><strong>Session:</strong> ${payload.sessionLabel} (${payload.durationMin} min)</p>
           <p style="margin:6px 0;"><strong>Platform:</strong> ${payload.platform}</p>
           <p style="margin:6px 0;"><strong>Date & Time:</strong> ${payload.date} · ${timeLine}</p>
         </div>
-        <p style="color:#9ba392;font-size:14px;">Need to reschedule or share files ahead of the call? Reply to this email or message on WhatsApp at +880 1942-843090.</p>
+        <p style="color:#9ba392;font-size:14px;">You will receive another email as soon as Sujon approves your session. WhatsApp: +880 1942-843090.</p>
+      </div>
+    `,
+  });
+
+  return { sent: true };
+}
+
+async function sendApprovalEmail(payload: BookingRecord) {
+  const mailer = getTransporter();
+  if (!mailer) return { sent: false };
+
+  const timeLine = payload.localTime
+    ? `${payload.slot} Dhaka BST (${payload.localTime} client local)`
+    : `${payload.slot} Dhaka BST`;
+
+  await mailer.transporter.sendMail({
+    from: `"Sujon (MD Sujon Mia)" <${mailer.gmailUser}>`,
+    to: payload.email,
+    replyTo: ADMIN_EMAIL,
+    subject: `Approved! #${payload.bookingRef} — Your 1:1 Session with Sujon is Confirmed`,
+    html: `
+      <div style="font-family:Arial,sans-serif;max-width:580px;margin:0 auto;padding:24px;background:#0b0c0a;color:#f4f4ed;border-radius:16px;">
+        <h2 style="color:#cee49f;margin-top:0;">Your 1:1 Session is Approved!</h2>
+        <p style="color:#c2cabb;">Hi ${payload.name}, Sujon has approved your booking (#${payload.bookingRef}). We look forward to speaking with you!</p>
+        <div style="background:#10120f;border:1px solid #cee49f44;border-radius:12px;padding:16px;margin:16px 0;">
+          <p style="margin:6px 0;"><strong>Session:</strong> ${payload.sessionLabel} (${payload.durationMin} min)</p>
+          <p style="margin:6px 0;"><strong>Platform:</strong> ${payload.platform}</p>
+          <p style="margin:6px 0;"><strong>Date & Time:</strong> ${payload.date} · ${timeLine}</p>
+          ${payload.meetingLink ? `<p style="margin:10px 0 0;"><strong>Meeting Link:</strong> <a href="${payload.meetingLink}" style="color:#cee49f;">${payload.meetingLink}</a></p>` : ''}
+        </div>
+        <p style="color:#9ba392;font-size:14px;">Questions before the call? Reply to this email or message +880 1942-843090 on WhatsApp.</p>
       </div>
     `,
   });
@@ -193,7 +287,14 @@ export default async function handler(req: any, res: any) {
         return res.status(401).json({ error: 'Invalid admin password.' });
       }
       const { records, persistent } = await getAllRecords();
-      return res.status(200).json({ bookings: records, persistent });
+      return res.status(200).json({
+        bookings: records,
+        persistent,
+        config: {
+          emailConfigured: Boolean(process.env.GMAIL_APP_PASSWORD),
+          whatsappConfigured: Boolean(process.env.CALLMEBOT_APIKEY),
+        },
+      });
     }
 
     const date = String(req.query?.date || '');
@@ -222,6 +323,7 @@ export default async function handler(req: any, res: any) {
       const bookingRef = `SJN-${Math.floor(1000 + Math.random() * 9000)}`;
       const record: BookingRecord = {
         bookingRef,
+        status: 'pending',
         date,
         slot,
         localTime,
@@ -245,21 +347,57 @@ export default async function handler(req: any, res: any) {
       }
 
       let emailSent = false;
+      let whatsappSent = false;
       try {
-        const emailResult = await sendBookingEmails(record);
-        emailSent = emailResult.sent;
+        const [emailRes, waRes] = await Promise.all([
+          sendBookingEmails(record),
+          sendAdminWhatsAppAlert(record),
+        ]);
+        emailSent = emailRes.sent;
+        whatsappSent = waRes;
       } catch (err) {
-        console.error('Email send error:', err);
+        console.error('Notification error:', err);
       }
 
       const updated = await getBookedSlots(date);
       return res.status(201).json({
         bookingRef,
         emailSent,
+        whatsappSent,
         bookedSlots: updated.slots,
       });
     } catch {
       return res.status(500).json({ error: 'Unable to process booking request.' });
+    }
+  }
+
+  if (req.method === 'PATCH') {
+    if (!isAuthorizedAdmin(req)) {
+      return res.status(401).json({ error: 'Invalid admin password.' });
+    }
+    try {
+      const body = typeof req.body === 'string' ? JSON.parse(req.body) : req.body || {};
+      const { bookingRef, meetingLink } = body;
+      if (!bookingRef) {
+        return res.status(400).json({ error: 'Missing bookingRef.' });
+      }
+      const updatedRecord = await approveBookingRecord(bookingRef, meetingLink);
+      if (!updatedRecord) {
+        return res.status(404).json({ error: 'Booking not found.' });
+      }
+
+      let emailSent = false;
+      try {
+        const resMail = await sendApprovalEmail(updatedRecord);
+        emailSent = resMail.sent;
+      } catch (err) {
+        console.error('Approval email error:', err);
+      }
+
+      const { records } = await getAllRecords();
+      return res.status(200).json({ bookings: records, emailSent });
+    } catch {
+      return res.status(500).json({ error: 'Failed to approve booking.' });
     }
   }
 

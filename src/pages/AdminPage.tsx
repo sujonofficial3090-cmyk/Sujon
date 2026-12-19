@@ -1,8 +1,19 @@
 import { useEffect, useState } from 'react';
-import { Lock, LogOut, Mail, MessageCircle, RefreshCw, Search, Trash2 } from 'lucide-react';
+import {
+  CheckCircle2,
+  Lock,
+  LogOut,
+  Mail,
+  MessageCircle,
+  RefreshCw,
+  Search,
+  Trash2,
+} from 'lucide-react';
 
 interface BookingRecord {
   bookingRef: string;
+  status?: 'pending' | 'approved';
+  meetingLink?: string;
   date: string;
   slot: string;
   localTime?: string;
@@ -30,8 +41,11 @@ export default function AdminPage() {
   });
   const [bookings, setBookings] = useState<BookingRecord[]>([]);
   const [persistent, setPersistent] = useState(false);
+  const [emailConfigured, setEmailConfigured] = useState(false);
+  const [whatsappConfigured, setWhatsappConfigured] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [toast, setToast] = useState('');
   const [query, setQuery] = useState('');
 
   const fetchBookings = async (pass: string) => {
@@ -50,6 +64,8 @@ export default function AdminPage() {
       const data = await res.json();
       setBookings(data.bookings || []);
       setPersistent(Boolean(data.persistent));
+      setEmailConfigured(Boolean(data.config?.emailConfigured));
+      setWhatsappConfigured(Boolean(data.config?.whatsappConfigured));
       setAuthedPass(pass);
       sessionStorage.setItem(ADMIN_PASS_KEY, pass);
     } catch {
@@ -71,9 +87,48 @@ export default function AdminPage() {
     fetchBookings(password.trim());
   };
 
+  const handleApproveBooking = async (b: BookingRecord) => {
+    if (!authedPass) return;
+    const meetingLink = window.prompt(
+      `Optional: paste a ${b.platform} link for ${b.name} (or leave blank):`,
+      b.meetingLink || ''
+    );
+    if (meetingLink === null) return;
+
+    try {
+      const res = await fetch('/api/bookings', {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-admin-password': authedPass,
+        },
+        body: JSON.stringify({
+          bookingRef: b.bookingRef,
+          meetingLink: meetingLink.trim() || undefined,
+        }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setBookings(data.bookings || []);
+        setToast(
+          data.emailSent
+            ? `Approved #${b.bookingRef} and emailed ${b.email}!`
+            : `Approved #${b.bookingRef}! (Add GMAIL_APP_PASSWORD in Vercel for auto-email, or click WhatsApp/Email below)`
+        );
+        setTimeout(() => setToast(''), 5000);
+      }
+    } catch {
+      // ignore
+    }
+  };
+
   const handleCancelBooking = async (b: BookingRecord) => {
     if (!authedPass) return;
-    if (!window.confirm(`Cancel booking #${b.bookingRef} (${b.name}) and unlock ${b.date} · ${b.slot}?`)) {
+    if (
+      !window.confirm(
+        `Cancel booking #${b.bookingRef} (${b.name}) and unlock ${b.date} · ${b.slot}?`
+      )
+    ) {
       return;
     }
     try {
@@ -126,7 +181,7 @@ export default function AdminPage() {
             Client <em>bookings.</em>
           </h1>
           <p className="lede">
-            View scheduled 1:1 sessions, contact clients directly, or unlock cancelled time slots.
+            Approve client requests, send confirmation alerts, or unlock cancelled time slots.
           </p>
         </div>
       </section>
@@ -163,6 +218,22 @@ export default function AdminPage() {
           </form>
         ) : (
           <div>
+            {toast && (
+              <div
+                style={{
+                  background: 'color-mix(in srgb, var(--accent) 16%, var(--card))',
+                  border: '1px solid var(--accent)',
+                  color: 'var(--white)',
+                  borderRadius: 14,
+                  padding: '12px 18px',
+                  marginBottom: 20,
+                  fontWeight: 600,
+                }}
+              >
+                {toast}
+              </div>
+            )}
+
             <div
               style={{
                 display: 'flex',
@@ -176,7 +247,13 @@ export default function AdminPage() {
               <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
                 <span className="pill">Total: {bookings.length}</span>
                 <span className="pill">
-                  Storage: {persistent ? 'Persistent KV (Active)' : 'Memory Fallback (Add KV for permanent)'}
+                  Storage: {persistent ? 'Persistent KV' : 'Memory (Add KV)'}
+                </span>
+                <span className="pill">
+                  Email: {emailConfigured ? 'Auto Ready' : 'Add GMAIL_APP_PASSWORD'}
+                </span>
+                <span className="pill">
+                  WhatsApp: {whatsappConfigured ? 'Auto Ready' : 'Add CALLMEBOT_APIKEY'}
                 </span>
               </div>
 
@@ -184,7 +261,13 @@ export default function AdminPage() {
                 <div style={{ position: 'relative' }}>
                   <Search
                     size={16}
-                    style={{ position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)', color: 'var(--muted)' }}
+                    style={{
+                      position: 'absolute',
+                      left: 12,
+                      top: '50%',
+                      transform: 'translateY(-50%)',
+                      color: 'var(--muted)',
+                    }}
                   />
                   <input
                     type="search"
@@ -229,75 +312,127 @@ export default function AdminPage() {
               </div>
             ) : (
               <div style={{ display: 'grid', gap: 16 }}>
-                {filtered.map((b) => (
-                  <article
-                    key={b.bookingRef}
-                    className="session-form"
-                    style={{ padding: 24, display: 'grid', gap: 14 }}
-                  >
-                    <div
-                      style={{
-                        display: 'flex',
-                        justifyContent: 'space-between',
-                        flexWrap: 'wrap',
-                        gap: 10,
-                        alignItems: 'center',
-                      }}
+                {filtered.map((b) => {
+                  const isApproved = b.status === 'approved';
+                  const approvalWaText = `Hi ${b.name}, your 1:1 session (#${b.bookingRef}) with Sujon for ${b.sessionLabel} on ${b.date} at ${b.slot} BST via ${b.platform} is Approved!${
+                    b.meetingLink ? ` Join here: ${b.meetingLink}` : ''
+                  }`;
+
+                  return (
+                    <article
+                      key={b.bookingRef}
+                      className="session-form"
+                      style={{ padding: 24, display: 'grid', gap: 14 }}
                     >
-                      <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
-                        <span className="booking-ticket-badge">#{b.bookingRef}</span>
-                        <strong style={{ fontSize: '1.15rem' }}>{b.name}</strong>
-                        <span className="pill">{b.sessionLabel} ({b.durationMin}m)</span>
-                        <span className="pill">{b.platform}</span>
-                        {b.budget && <span className="pill">{b.budget}</span>}
-                      </div>
-                      <button
-                        type="button"
-                        className="button button-outline"
-                        style={{ minHeight: 38, padding: '6px 12px', fontSize: '.85rem' }}
-                        onClick={() => handleCancelBooking(b)}
+                      <div
+                        style={{
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          flexWrap: 'wrap',
+                          gap: 10,
+                          alignItems: 'center',
+                        }}
                       >
-                        <Trash2 size={15} className="icon" /> Cancel &amp; Unlock Slot
-                      </button>
-                    </div>
-
-                    <div
-                      style={{
-                        display: 'flex',
-                        flexWrap: 'wrap',
-                        gap: '8px 24px',
-                        color: 'var(--soft)',
-                        fontSize: '.95rem',
-                      }}
-                    >
-                      <span>
-                        <strong style={{ color: 'var(--accent)' }}>When:</strong> {b.date} · {b.slot} BST
-                        {b.localTime ? ` (${b.localTime})` : ''}
-                      </span>
-                      <a href={`mailto:${b.email}`} style={{ textDecoration: 'underline' }}>
-                        <Mail size={14} className="icon" style={{ marginRight: 5 }} />
-                        {b.email}
-                      </a>
-                      {b.whatsapp && (
-                        <a
-                          href={`https://wa.me/${b.whatsapp.replace(/[^\d]/g, '')}`}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          style={{ textDecoration: 'underline' }}
+                        <div
+                          style={{
+                            display: 'flex',
+                            gap: 10,
+                            alignItems: 'center',
+                            flexWrap: 'wrap',
+                          }}
                         >
-                          <MessageCircle size={14} className="icon" style={{ marginRight: 5 }} />
-                          {b.whatsapp}
-                        </a>
-                      )}
-                    </div>
+                          <span className="booking-ticket-badge">#{b.bookingRef}</span>
+                          <span
+                            className="pill"
+                            style={{
+                              borderColor: isApproved ? 'var(--accent)' : '#f0c98d',
+                              color: isApproved ? 'var(--accent)' : '#f0c98d',
+                            }}
+                          >
+                            {isApproved ? 'Approved' : 'Pending Approval'}
+                          </span>
+                          <strong style={{ fontSize: '1.15rem' }}>{b.name}</strong>
+                          <span className="pill">
+                            {b.sessionLabel} ({b.durationMin}m)
+                          </span>
+                          <span className="pill">{b.platform}</span>
+                          {b.budget && <span className="pill">{b.budget}</span>}
+                        </div>
 
-                    {b.notes && (
-                      <p style={{ color: 'var(--muted)', fontSize: '.92rem', margin: 0 }}>
-                        Notes: {b.notes}
-                      </p>
-                    )}
-                  </article>
-                ))}
+                        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                          {!isApproved && (
+                            <button
+                              type="button"
+                              className="button"
+                              style={{ minHeight: 38, padding: '6px 14px', fontSize: '.85rem' }}
+                              onClick={() => handleApproveBooking(b)}
+                            >
+                              <CheckCircle2 size={15} className="icon" /> Approve &amp; Notify
+                            </button>
+                          )}
+                          {b.whatsapp && (
+                            <a
+                              className="button button-outline"
+                              style={{ minHeight: 38, padding: '6px 12px', fontSize: '.85rem' }}
+                              href={`https://wa.me/${b.whatsapp.replace(/[^\d]/g, '')}?text=${encodeURIComponent(
+                                approvalWaText
+                              )}`}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                            >
+                              <MessageCircle size={15} className="icon" /> Notify WA
+                            </a>
+                          )}
+                          <button
+                            type="button"
+                            className="button button-outline"
+                            style={{ minHeight: 38, padding: '6px 12px', fontSize: '.85rem' }}
+                            onClick={() => handleCancelBooking(b)}
+                          >
+                            <Trash2 size={15} className="icon" /> Cancel &amp; Unlock
+                          </button>
+                        </div>
+                      </div>
+
+                      <div
+                        style={{
+                          display: 'flex',
+                          flexWrap: 'wrap',
+                          gap: '8px 24px',
+                          color: 'var(--soft)',
+                          fontSize: '.95rem',
+                        }}
+                      >
+                        <span>
+                          <strong style={{ color: 'var(--accent)' }}>When:</strong> {b.date} ·{' '}
+                          {b.slot} BST
+                          {b.localTime ? ` (${b.localTime})` : ''}
+                        </span>
+                        <a href={`mailto:${b.email}`} style={{ textDecoration: 'underline' }}>
+                          <Mail size={14} className="icon" style={{ marginRight: 5 }} />
+                          {b.email}
+                        </a>
+                        {b.whatsapp && (
+                          <a
+                            href={`https://wa.me/${b.whatsapp.replace(/[^\d]/g, '')}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            style={{ textDecoration: 'underline' }}
+                          >
+                            <MessageCircle size={14} className="icon" style={{ marginRight: 5 }} />
+                            {b.whatsapp}
+                          </a>
+                        )}
+                      </div>
+
+                      {b.notes && (
+                        <p style={{ color: 'var(--muted)', fontSize: '.92rem', margin: 0 }}>
+                          Notes: {b.notes}
+                        </p>
+                      )}
+                    </article>
+                  );
+                })}
               </div>
             )}
           </div>
